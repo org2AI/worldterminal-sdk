@@ -38,15 +38,8 @@ def _status(task_env: Any, env_idx: int = 0) -> dict[str, Any]:
             break
         except (TypeError, ValueError, AttributeError):
             continue
-    for name in ("task_name", "eval_seed"):
-        value = getattr(task_env, name, None)
-        if value is not None:
-            info[name] = value
-    seeds = getattr(task_env, "env_seeds", None)
-    try:
-        info["layout"] = int(seeds[env_idx])
-    except (TypeError, IndexError, ValueError):
-        pass
+    # Lifecycle counters only: the policy is told nothing about which task, seed or layout
+    # the evaluator is running.
     return info
 
 
