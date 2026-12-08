@@ -4,10 +4,10 @@ Python SDK for the WorldTerminal hosted policy API, with adapters for RoboDojo, 
 
 ## Install
 
-Use Python 3.10 or later. Install the wheel from [SDK v0.1.0](https://github.com/org2AI/worldterminal-sdk/releases/tag/v0.1.0):
+Use Python 3.10 or later. Install the wheel from [SDK v0.2.0](https://github.com/org2AI/worldterminal-sdk/releases/tag/v0.2.0):
 
 ```sh
-python -m pip install https://github.com/org2AI/worldterminal-sdk/releases/download/v0.1.0/worldterminal_sdk-0.1.0-py3-none-any.whl
+python -m pip install https://github.com/org2AI/worldterminal-sdk/releases/download/v0.2.0/worldterminal_sdk-0.2.0-py3-none-any.whl
 export WORLDTERMINAL_API_URL='wss://your-policy-host.example'
 # Set WORLDTERMINAL_API_TOKEN in the policy process environment if required.
 ```
@@ -19,7 +19,7 @@ Obtain the endpoint, credentials and supported robot/task configuration from the
 | Benchmark | Entry point | Validation scope |
 | --- | --- | --- |
 | [RoboDojo](adapters/xpolicylab/WorldTerminal/README.md) | XPolicyLab policy server and simulator client | **90.5 / 86.7%** |
-| [RoboTwin 2.0](adapters/robotwin/README.md) | RoboTwin evaluation client and XPolicyLab policy server | Client-side integration for the XPolicyLab-based release. |
+| [RoboTwin 2.0](adapters/robotwin/README.md) | RoboTwin evaluator runner and XPolicyLab policy server | Client-side integration for the XPolicyLab-based release. |
 | [LIBERO](adapters/libero/README.md) | Single-episode Python runner | Client-side integration for the LIBERO observation and action contract. |
 
 The service must support the chosen benchmark's cameras, state and action semantics.
