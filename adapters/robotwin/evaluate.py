@@ -43,11 +43,29 @@ def _identity(robot):
     return Identity(names[0] if names[0] == names[1] else "+".join(names), mounts)
 
 
+def _measured_arm(robot, arm):
+    """One arm's measured state: the six joint positions and the jaw opening, read from the simulated
+    articulation (what an encoder reports), not from the drive targets RoboTwin's ``joint_action`` carries.
+
+    The arm joints come from ``get_<arm>_arm_real_jointState`` (its last entry is the commanded jaw, dropped).
+    The jaw is the first gripper joint's measured position over the embodiment's ``gripper_scale``, the same
+    0 to 1 normalisation RoboTwin's ``set_gripper`` commands.
+    """
+    state = getattr(robot, f"get_{arm}_arm_real_jointState")()
+    joints = np.asarray(state[:-1], dtype=np.float64)
+    gripper = getattr(robot, f"{arm}_gripper")
+    if not gripper or None in gripper:
+        return Arm(joints, 0.0)
+    entity = getattr(robot, f"{arm}_entity")
+    qpos = entity.get_qpos()
+    position = float(qpos[entity.get_active_joints().index(gripper[0][0])])
+    low, high = getattr(robot, f"{arm}_gripper_scale")
+    return Arm(joints, float(np.clip((position - low) / (high - low), 0.0, 1.0)))
+
+
 def observation(raw, task_env, instruction, task=None, seed=None):
-    """RoboTwin's raw observation and task environment as the SDK observation."""
-    joints = raw["joint_action"]
-    arms = {arm: Arm(np.asarray(joints[f"{arm}_arm"], dtype=np.float64), float(joints[f"{arm}_gripper"]))
-            for arm in ARMS}
+    """RoboTwin's raw observation and task environment as the SDK observation. Joints and jaw are measured."""
+    arms = {arm: _measured_arm(task_env.robot, arm) for arm in ARMS}
     cameras = {role: _camera(raw["observation"], role) for role in CAMERAS}
     episode = Episode(int(task_env.take_action_cnt), int(task_env.step_lim), task, seed)
     return Observation(str(instruction), cameras, Robot(arms, _identity(task_env.robot)), episode)

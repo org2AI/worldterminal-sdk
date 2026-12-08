@@ -27,12 +27,39 @@ class Pose:
         self.p, self.q = p, q
 
 
+class Joint:
+    """A fake articulation joint: only identity matters."""
+
+
+class Entity:
+    def __init__(self, joints, qpos):
+        self.joints, self.qpos = joints, qpos
+
+    def get_active_joints(self):
+        return self.joints
+
+    def get_qpos(self):
+        return np.asarray(self.qpos)
+
+
+def measured_arm(robot, arm, joints, jaw, scale=(0.0, 0.04)):
+    """A fake RoboTwin arm whose measured state is ``joints`` and ``jaw`` (metres)."""
+    arm_joints, finger = [Joint() for _ in joints], Joint()
+    setattr(robot, f"{arm}_entity", Entity(arm_joints + [finger], [*joints, jaw]))
+    setattr(robot, f"{arm}_gripper", [(finger, 1.0, 0.0)])
+    setattr(robot, f"{arm}_gripper_scale", list(scale))
+    # RoboTwin's own reader: measured joints, then the COMMANDED jaw as the last entry
+    setattr(robot, f"get_{arm}_arm_real_jointState", lambda: [*joints, 99.0])
+
+
 def task_env(tmp_path, embodiments=("aloha-agilex", "aloha-agilex")):
     robot = types.SimpleNamespace()
     for arm, x, embodiment in zip(("left", "right"), (-0.3, 0.3), embodiments):
         urdf = tmp_path / "assets" / "embodiments" / embodiment / "urdf" / "arm.urdf"
         setattr(robot, f"{arm}_urdf_path", str(urdf))
         setattr(robot, f"{arm}_entity_origion_pose", Pose([x, -0.65, 0.0], [0.70710678, 0.0, 0.0, 0.70710678]))
+    measured_arm(robot, "left", [0.2] * 6, 0.01)
+    measured_arm(robot, "right", [-0.2] * 6, 0.04)
     return types.SimpleNamespace(robot=robot, take_action_cnt=5, step_lim=400)
 
 
@@ -65,13 +92,26 @@ def test_robotwin_becomes_a_valid_observation(tmp_path):
     assert set(obs.cameras) == {"head", "left_wrist", "right_wrist"}
     np.testing.assert_allclose(obs.cameras["right_wrist"].cam_to_world[:3, 3], [0, 2, 1])
     assert obs.cameras["head"].depth_m.dtype == np.float32 and np.allclose(obs.cameras["head"].depth_m, 0.75)
-    assert obs.robot.arms["right"].gripper == 0.25 and obs.robot.arms["left"].joints.tolist() == [0.1] * 6
+    # the measured state, not raw["joint_action"]'s targets (0.1 / -0.1 joints, 1.0 / 0.25 jaw)
+    assert obs.robot.arms["right"].gripper == 1.0 and obs.robot.arms["left"].gripper == 0.25
+    assert obs.robot.arms["left"].joints.tolist() == [0.2] * 6 and obs.robot.arms["right"].joints.tolist() == [-0.2] * 6
     identity = obs.robot.identity
     assert identity.embodiment == "aloha-agilex"
     np.testing.assert_allclose(identity.mounts["left"][:3, 3], [-0.3, -0.65, 0.0])
     np.testing.assert_allclose(identity.mounts["left"][:3, :3], [[0, -1, 0], [1, 0, 0], [0, 0, 1]], atol=1e-6)
     assert obs.episode.step == 5 and obs.episode.step_limit == 400
     assert (obs.episode.task, obs.episode.seed) == ("adjust_bottle", 3)
+
+
+def test_a_stalled_arm_and_a_held_block_read_as_measured(tmp_path):
+    """The drive targets say closed and moved; the articulation says the jaw is stopped open on a block."""
+    runner = load_runner()
+    env = task_env(tmp_path)
+    measured_arm(env.robot, "left", [0.5] * 6, 0.02)  # jaw stalled half open on the block
+    raw = raw_observation()
+    raw["joint_action"]["left_arm"], raw["joint_action"]["left_gripper"] = np.full(6, 1.5), 0.0  # commanded
+    arm = runner.observation(raw, env, "x").robot.arms["left"]
+    assert arm.joints.tolist() == [0.5] * 6 and arm.gripper == 0.5
 
 
 def test_mixed_arms_name_both_embodiments(tmp_path):
