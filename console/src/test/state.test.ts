@@ -54,7 +54,7 @@ describe("state", () => {
     state = reduce(state, { type: "step", record: step(2, "running", { statement: "pick a" }) });
     expect(state.planned).toEqual(["put a on b"]);
     expect(state.calls).toHaveLength(1);
-    state = reduce(state, { type: "end", end: { end: "budget_spent", code: 40 } });
+    state = reduce(state, { type: "end", end: { end: "finished" } });
     expect(state.end?.end).toBe("finished");
     expect(state.planned).toEqual([]);
   });
@@ -72,7 +72,7 @@ describe("state", () => {
       type: "model",
       call: { call: 1, purpose: null, model: "m", seconds: 1, cost_usd: 0.2, usage: { input_tokens: 5 }, output: null, statements: [], rejected: [], finished: false, error: null },
     });
-    state = reduce(state, { type: "end", end: { end: "finished" } });
+    state = reduce(state, { type: "end", end: { end: "budget_spent", code: 40 } });
     expect(state.log.map((row) => row.event)).toEqual(["step_timing", "model_call", "driver_end"]);
     expect(buildEpisodes(state.log)[0]).toMatchObject({ exitWord: "budget_spent", exitCode: 40 });
   });
