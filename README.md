@@ -26,12 +26,24 @@ The service must support the chosen benchmark's cameras, state and action semant
 
 ## Control loop
 
-Use one client per environment. Start each episode with `client.reset()`. Send each fresh observation once with `client.step(observation)`. Poll on `waiting`, apply each row on `ready`, and stop on `done`. Report the outcome measured by the environment with `client.end(result)`. In API v1, the raw response is a mapping with `status` and `actions`. Only a ready response contains action rows.
+Use one client per environment and name its robot profile: `Client("arx_x5/joint-v1")`. The endpoint must advertise the profile, and its hello names the cameras it takes, with their picture size and whether depth comes along. Start each episode with `client.reset()`. Send each fresh observation once with `client.step(observation)`. Poll on `waiting`, apply each row on `ready`, and stop on `done`. Report the outcome measured by the environment with `client.end(result)`.
 
-Always pass every camera in the observation; the client sends only the pictures the service asked for. With each response the service says which pictures the next observation needs: usually none after an action, all of them when the policy looks at the scene. A response with status `observe` carries no rows and asks for the next observation right away; the loop below handles it as it stands. Services that do not offer this get every picture, and `Client(pictures_on_request=False)` turns it off.
+Every observation is one `Observation`, checked against the profile and the service's cameras before it is sent; a missing or malformed field raises `ValueError` and nothing is sent.
+
+| Field | Content |
+| --- | --- |
+| `instruction` | The task instruction. |
+| `cameras[name]` | `Camera(rgb, intrinsics, cam_to_world, depth_m=None)` for every camera of the profile: (H, W, 3) uint8 RGB with rows top-down at the service's size, its 3×3 intrinsics, its 4×4 camera-to-world pose in the benchmark's world frame with OpenGL camera axes, and (H, W) depth in metres where the service takes depth. |
+| `robot.arms[name]` | `Arm(joints, gripper)` for every arm of the profile: joint angles in radians in profile order, and the measured opening from 0 (closed) to 1 (open). |
+| `robot.identity` | `Identity(embodiment, mounts)`: the loaded robot's name, and per arm the 4×4 pose of its base in the world frame. |
+| `episode` | `Episode(step, step_limit, task=None, seed=None)`: actions applied so far, the benchmark's budget, and optionally the task and seed for the service's log; they never select a setup. |
+
+Each action row maps every arm of the profile to a `Target(joints, gripper)`: absolute joint targets in radians and the commanded opening from 0 to 1.
+
+The client sends only the pictures the service asked for, and depth only when it asks for depth. With each response the service says which cameras the next observation needs: usually none after an action, all of them when the policy looks at the scene. A response with status `observe` carries no rows and asks for the next observation right away; the loop below handles it as it stands. Services that do not offer this get every picture, and `Client(..., pictures_on_request=False)` turns it off.
 
 ```python
-with Client() as client:
+with Client("arx_x5/joint-v1") as client:
     client.reset()
     while not robot.stopped():
         batch = client.step(robot.observe())
@@ -46,7 +58,7 @@ with Client() as client:
     client.end(robot.outcome())
 ```
 
-Import `Client` from `worldterminal_sdk`. See [a bounded control loop](examples/control_loop.py) or [ARX X5 with named cameras and joint validation](examples/arx_x5.py). Using `Client(embodiment=arx_x5())` checks that the endpoint advertises the profile and validates observation and action dimensions.
+See [a bounded control loop](examples/control_loop.py) or [an ARX X5 driver](examples/arx_x5.py).
 
 ## Development
 

@@ -9,8 +9,9 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 from ._codec import pack, unpack
-from .embodiment import JointProfile, check_vectors
-from .types import ActionBatch, Observation, requested_pictures
+from .profiles import profile as load_profile
+from .schema import camera_specs, validate
+from .types import ActionBatch, requested_pictures
 
 #: the server asks, with each action result, for the pictures it needs in the next observation
 PICTURES_ON_REQUEST = "pictures_on_request"
@@ -28,20 +29,25 @@ ConnectionLost = ConnectionLostError
 
 
 class Client:
-    """One session, one ordered control loop. Use one Client per robot.
+    """One session, one ordered control loop, one robot profile. Use one Client per robot.
+
+    ``profile_id`` names the robot profile (``worldterminal_sdk.PROFILE_FILES``); the endpoint must
+    advertise it, and its hello names the cameras it takes (``cameras``: their sizes and whether
+    depth comes along). Every observation is a :class:`~worldterminal_sdk.schema.Observation`
+    checked against both before it is sent, and every action row is checked before it is returned.
 
     Endpoint/auth default to WORLDTERMINAL_API_URL / WORLDTERMINAL_API_TOKEN.
     Connects on construction; close or use a context manager to release resources.
 
     With ``pictures_on_request`` (the default) the server says, with each action result, which
-    camera pictures the next observation needs, and only those are sent: usually none after an
-    action, every camera when the policy looks. A server that does not offer it gets every
-    picture as before. Such a server may also answer with no actions and ``observe`` set: send
-    the next observation (the pictures it asked for come along).
+    cameras the next observation needs, and only those pictures are sent: usually none after an
+    action, every camera when the policy looks. A server that does not offer it gets every picture.
+    Such a server may also answer with no actions and ``observe`` set: send the next observation.
     """
 
-    def __init__(self, url=None, *, api_key=None, embodiment=None, timeout=120.0, connect_timeout=30.0,
+    def __init__(self, profile_id, url=None, *, api_key=None, timeout=120.0, connect_timeout=30.0,
                  pictures_on_request=True):
+        self.profile = load_profile(profile_id)
         url = url or os.environ.get("WORLDTERMINAL_API_URL", "")
         parsed = urlsplit(url)
         if parsed.scheme not in ("ws", "wss") or not parsed.hostname:
@@ -53,7 +59,6 @@ class Client:
         if timeout <= 0 or connect_timeout <= 0:
             raise ValueError("timeouts must be positive")
         token = api_key if api_key is not None else os.environ.get("WORLDTERMINAL_API_TOKEN")
-        self._embodiment = None if embodiment is None else JointProfile(embodiment)
         self.timeout = timeout
         self.session_id = uuid.uuid4().hex
         self.trial_id = None
@@ -77,8 +82,13 @@ class Client:
             self.features = frozenset(asked) & frozenset(offered if isinstance(offered, list) else ())
             if self.server_info.get("worldterminal_protocol") != 1:
                 raise APIError("This SDK requires WorldTerminal protocol 1 on the server")
-            if self._embodiment and self._embodiment.id not in self.server_info.get("embodiments", []):
-                raise APIError(f"Server does not advertise {self._embodiment.id}")
+            if self.profile.id not in self.server_info.get("embodiments", []):
+                raise APIError(f"Server does not advertise {self.profile.id}")
+            try:
+                #: name -> CameraSpec: the picture size and depth the service takes from each camera
+                self.cameras = camera_specs(self.server_info.get("cameras"), self.profile)
+            except ValueError as error:
+                raise APIError(f"Server hello: {error}") from None
         except BaseException:
             if self._socket is not None:
                 self._socket.close()
@@ -140,28 +150,23 @@ class Client:
         return self._request("call", payload, "call_result").get("result")
 
     def update_observation(self, observation):
-        """Send a fresh observation without polling for an action."""
-        data = observation.to_dict() if isinstance(observation, Observation) else dict(observation)
-        if self._embodiment:
-            data = self._embodiment.observation(data)
+        """Check and send a fresh observation without polling for an action."""
+        validate(observation, self.profile, self.cameras)
+        data = observation.to_wire()
         with self._lock:
             request, self._pictures = self._pictures, None
-            if request is not None and isinstance(data.get("vision"), dict):
-                data = {**data, "vision": requested_pictures(data["vision"], request)}
+            data["cameras"] = requested_pictures(data["cameras"], request)
             return self._call("update_obs", data)
 
-    def get_action(self):
-        """Return a validated {status, actions} result for an adapter control loop."""
+    def poll(self):
+        """Wait for the next action batch without resending an observation."""
         with self._lock:
             result = self._call("get_action")
             self._step += 1
-            batch = ActionBatch.from_wire(result)
+            batch = ActionBatch.from_wire(result, self.profile)
             if not batch.waiting:
                 self._pictures = result.get("observe") if PICTURES_ON_REQUEST in self.features else None
-            if self._embodiment:
-                for index, row in enumerate(batch.actions):
-                    check_vectors(row, self._embodiment.action, f"action[{index}]")
-            return result
+            return batch
 
     def step(self, observation):
         """Send one observation and return actions, waiting, observe, or done.
@@ -172,10 +177,6 @@ class Client:
         with self._lock:
             self.update_observation(observation)
             return self.poll()
-
-    def poll(self):
-        """Wait for the next action batch without resending an observation."""
-        return ActionBatch.from_wire(self.get_action())
 
     def end(self, result=None):
         """Report the caller's outcome; done alone must not be reported as success."""

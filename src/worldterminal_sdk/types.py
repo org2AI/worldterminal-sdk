@@ -1,38 +1,18 @@
-"""Public observation and action containers; robot drivers stay with the caller."""
+"""The service's answers: action batches and picture requests."""
 
-from collections.abc import Mapping
-from dataclasses import dataclass, field
-from typing import Any
+from dataclasses import dataclass
 
-
-@dataclass(frozen=True)
-class Observation:
-    """State/vision keys and action units follow the selected server's robot contract.
-
-    Color images are RGB uint8 arrays. Camera names, joint order and units must
-    match the endpoint; this container does not perform robot calibration.
-    """
-
-    state: Mapping[str, Any]
-    vision: Mapping[str, Any]
-    instruction: str
-    metadata: Mapping[str, Any] = field(default_factory=dict)
-
-    def to_dict(self):
-        """Return the wire observation without changing numeric arrays."""
-        return {
-            "state": dict(self.state),
-            "vision": dict(self.vision),
-            "instruction": self.instruction,
-            "additional_info": dict(self.metadata),
-        }
+from .schema import parse_rows
 
 
 @dataclass(frozen=True)
 class ActionBatch:
-    """Actions to execute, a wait response, a request for an observation, or a stopped policy."""
+    """Action rows to execute, a wait response, a request for an observation, or a stopped policy.
 
-    actions: tuple[dict[str, Any], ...]
+    Each row maps every arm of the profile to a :class:`~worldterminal_sdk.schema.Target`.
+    """
+
+    actions: tuple
     waiting: bool = False
     observe: bool = False  # no actions: the policy wants the next observation now
 
@@ -42,22 +22,22 @@ class ActionBatch:
         return not self.waiting and not self.observe and not self.actions
 
     @classmethod
-    def from_wire(cls, value):
-        """Validate the result before exposing any action to the caller."""
+    def from_wire(cls, value, profile):
+        """Validate the result, rows included, before exposing any action to the caller."""
         if not isinstance(value, dict):
             raise ValueError("action result must contain status and actions")
         status, rows = value.get("status"), value.get("actions")
         if status not in ("ready", "waiting", "done", "observe"):
             raise ValueError(f"unknown action status: {status!r}")
-        if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
-            raise ValueError("actions must be a list of action dictionaries")
+        if not isinstance(rows, list):
+            raise ValueError("actions must be a list of action rows")
         if bool(rows) != (status == "ready"):
             raise ValueError(f"inconsistent action list for status {status!r}")
         if "observe" in value:
             if status not in ("ready", "observe"):
                 raise ValueError(f"status {status!r} cannot ask for pictures")
             check_picture_request(value["observe"])
-        return cls(tuple(rows), waiting=status == "waiting", observe=status == "observe")
+        return cls(parse_rows(rows, profile), waiting=status == "waiting", observe=status == "observe")
 
 
 def check_picture_request(request):
@@ -73,17 +53,13 @@ def check_picture_request(request):
         raise ValueError("observe.depth must be true or false")
 
 
-def requested_pictures(vision, request):
-    """The views ``request`` asks for: its cameras, colour only unless it asks for depth."""
+def requested_pictures(cameras, request):
+    """The wire cameras ``request`` asks for, without ``depth_m`` unless it asks for depth."""
     if request is None:
-        return vision
-    keep = set(request["cameras"])
-    depth = request.get("depth", False)
-    views = {}
-    for name, view in vision.items():
-        if name not in keep:
-            continue
-        if not depth and isinstance(view, Mapping):
-            view = {key: value for key, value in view.items() if key != "depth"}
-        views[name] = view
-    return views
+        return cameras
+    keep, depth = set(request["cameras"]), request.get("depth", False)
+    return {
+        name: view if depth else {key: value for key, value in view.items() if key != "depth_m"}
+        for name, view in cameras.items()
+        if name in keep
+    }

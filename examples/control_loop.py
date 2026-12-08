@@ -11,11 +11,11 @@ class RobotAdapter(Protocol):
     """Device operations implemented by the application."""
 
     def observe(self, instruction: str) -> Observation:
-        """Capture the current state and camera observations."""
+        """Capture every camera with its calibration, both arms, their mounts and the episode's step budget."""
         ...
 
-    def execute(self, action: dict) -> None:
-        """Execute one action using the configured robot contract."""
+    def execute(self, row: dict) -> None:
+        """Apply one row: per arm a Target of absolute joint targets and the gripper opening."""
         ...
 
     def stopped(self) -> bool:
@@ -27,11 +27,11 @@ class RobotAdapter(Protocol):
         ...
 
 
-def run(robot: RobotAdapter, instruction: str, *, url=None, max_actions=1000, timeout=600):
+def run(robot: RobotAdapter, instruction: str, profile_id: str, *, url=None, max_actions=1000, timeout=600):
     """Drive a caller-provided adapter with bounded actions and waiting."""
     deadline = time.monotonic() + timeout
     actions = 0
-    with Client(url) as client:
+    with Client(profile_id, url) as client:
         client.reset()
         try:
             while not robot.stopped():
@@ -45,12 +45,12 @@ def run(robot: RobotAdapter, instruction: str, *, url=None, max_actions=1000, ti
                     result = client.poll()
                 if result.done:
                     break
-                for action in result.actions:
+                for row in result.actions:
                     if robot.stopped():
                         break
                     if actions >= max_actions:
                         raise RuntimeError("action budget exceeded")
-                    robot.execute(action)
+                    robot.execute(row)
                     actions += 1
         except BaseException:
             with suppress(Exception):
