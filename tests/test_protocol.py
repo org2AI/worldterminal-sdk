@@ -11,6 +11,7 @@ from worldterminal_sdk.protocol import (
     check_answer,
     check_ask,
     check_frame,
+    check_end_record,
     check_model_call,
     check_timing_record,
     REASON_WORDS,
@@ -155,3 +156,12 @@ def test_a_timing_row_is_checked():
                 {k: v for k, v in step.items() if k != "step_latency_s"}, {"event": "episode_timing"}, [1]):
         with pytest.raises(ValueError):
             check_timing_record(bad)
+
+
+def test_an_end_record_carries_an_optional_integer_code():
+    assert check_end_record({"end": "budget_spent", "code": 40})["code"] == 40
+    assert "code" not in check_end_record({"end": "finished", "steps_used": 3})
+    for bad in ({"end": "x", "code": "40"}, {"end": "x", "code": 4.5}, {"end": "x", "code": -1}, {"end": "x", "code": True},
+                {"code": 1}, {"end": ""}, [1]):
+        with pytest.raises(ValueError):
+            check_end_record(bad)

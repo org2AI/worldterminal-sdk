@@ -46,12 +46,6 @@ export interface Parsed {
   bad: number[];
 }
 
-/** Exit codes by word (WT_flash track/tiers.py); `finished` is a clean end, the model's other ends are code 3. */
-export const EXIT_CODES: Record<string, number> = {
-  held: 0, placed: 0, finished: 0, slipped: 1, unreachable_this_arm: 2, blocked_by_other_arm: 2, no_feasible_candidate: 2,
-  dropped: 3, wrong_object: 3, target_moved: 3, target_out_of_view: 3, no_plan: 3, budget_spent: 4, model_unavailable: 5,
-};
-
 export function parseJsonl(text: string): Parsed {
   const rows: LogRow[] = [];
   const bad: number[] = [];
@@ -121,7 +115,7 @@ function buildEpisode(key: string, rows: LogRow[]): Episode {
   const priced = calls.filter((call) => typeof call.cost_usd === "number");
   const result = verdict && typeof verdict.result === "object" && verdict.result !== null ? (verdict.result as Record<string, unknown>) : null;
   const exitWord = typeof end?.end === "string" ? end.end : null;
-  const stated = maybe(end?.exit_code) ?? maybe(verdict?.exit_code);
+  const code = end?.code;
   return {
     key,
     evaluationId: String(first.evaluation_id ?? ""),
@@ -138,7 +132,8 @@ function buildEpisode(key: string, rows: LogRow[]): Episode {
     costComplete: priced.length === calls.length,
     verdict: result && typeof result.success === "boolean" ? (result.success ? "success" : "fail") : null,
     exitWord,
-    exitCode: stated ?? (exitWord !== null && exitWord in EXIT_CODES ? EXIT_CODES[exitWord] : null),
+    /** Only the code the record carries: the console keeps no table of its own. */
+    exitCode: typeof code === "number" && Number.isInteger(code) ? code : null,
   };
 }
 

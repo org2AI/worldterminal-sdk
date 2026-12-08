@@ -54,6 +54,8 @@ export interface ModelCall {
 }
 export interface EndRecord {
   end: string;
+  /** The exit code the service sent with the word (WT_flash `Receipt.code`); absent in old rows. */
+  code?: number;
   steps_used?: number;
   model_calls?: number;
   relooks?: number;

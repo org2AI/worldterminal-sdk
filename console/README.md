@@ -18,7 +18,7 @@ A React operator console for a WorldTerminal service. It speaks the operator cha
   - one stacked bar per statement (model, perception with the depth call, plan, exec seconds, and `other`), the statement text on hover;
   - running scalars: statement latency, model and exec latency, model-time ratio (model seconds over the statement's seconds), statements per minute;
   - cumulative think (model) and exec seconds over the episode;
-  - a summary row per episode: total time, model calls, tokens in and out (cache tokens on hover), cost in USD (`+` when a call was unpriced), verdict, exit word and code;
+  - a summary row per episode: total time, model calls, tokens in and out (cache tokens on hover), cost in USD (`+` when a call was unpriced), verdict, exit word and the code the record carries (a row without one shows the word alone);
   - an episode picker and a two-episode compare on one shared scale.
 
   The live path uses the operator push `timing` (one `step_timing` or `episode_timing` row) and the optional `cost_usd` on a `model` push; the

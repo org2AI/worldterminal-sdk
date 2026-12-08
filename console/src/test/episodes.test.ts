@@ -45,25 +45,26 @@ describe("episode summary", () => {
     expect(second.totalS).toBeCloseTo(32);
   });
 
-  it("marks cost incomplete when a call was unpriced and takes the exit code from the word", () => {
+  it("marks cost incomplete when a call was unpriced and shows the exit code the record carries", () => {
     const rows2 = [
       { event: "model_call", input_tokens: 5, output_tokens: 1, cost_usd: 0.5 },
       { event: "model_call", input_tokens: 5, output_tokens: 1, cost_usd: null },
-      { event: "driver_end", end: "budget_spent" },
+      { event: "driver_end", end: "budget_spent", code: 40 },
       { event: "verdict", result: { success: false } },
     ];
     const [only] = buildEpisodes(rows2);
-    expect(only).toMatchObject({ costUsd: 0.5, costComplete: false, exitWord: "budget_spent", exitCode: 4, verdict: "fail", modelCalls: 2 });
+    expect(only).toMatchObject({ costUsd: 0.5, costComplete: false, exitWord: "budget_spent", exitCode: 40, verdict: "fail", modelCalls: 2 });
   });
 
-  it("falls back to the steps' sum with no episode row, and a stated code beats the table", () => {
+  it("falls back to the steps' sum with no episode row, and shows no code when the record has none", () => {
     const [only] = buildEpisodes([
       { event: "step_timing", step: 1, statement: "a", step_latency_s: 2 },
       { event: "step_timing", step: 2, statement: "b", step_latency_s: 3 },
-      { event: "driver_end", end: "no_plan", exit_code: 9 },
+      { event: "driver_end", end: "no_plan" },
     ]);
     expect(only.totalS).toBe(5);
-    expect(only.exitCode).toBe(9);
+    expect(only.exitCode).toBeNull();
+    expect(only.exitWord).toBe("no_plan");
     expect(only.verdict).toBeNull();
   });
 

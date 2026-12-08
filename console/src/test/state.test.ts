@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { StepRecord } from "../protocol";
+import { buildEpisodes } from "../episodes";
 import { initial, reduce, remaining, upsert } from "../state";
 
 const step = (n: number, status: StepRecord["status"], extra: Partial<StepRecord> = {}): StepRecord => ({
@@ -53,7 +54,7 @@ describe("state", () => {
     state = reduce(state, { type: "step", record: step(2, "running", { statement: "pick a" }) });
     expect(state.planned).toEqual(["put a on b"]);
     expect(state.calls).toHaveLength(1);
-    state = reduce(state, { type: "end", end: { end: "finished" } });
+    state = reduce(state, { type: "end", end: { end: "budget_spent", code: 40 } });
     expect(state.end?.end).toBe("finished");
     expect(state.planned).toEqual([]);
   });
@@ -73,6 +74,7 @@ describe("state", () => {
     });
     state = reduce(state, { type: "end", end: { end: "finished" } });
     expect(state.log.map((row) => row.event)).toEqual(["step_timing", "model_call", "driver_end"]);
+    expect(buildEpisodes(state.log)[0]).toMatchObject({ exitWord: "budget_spent", exitCode: 40 });
   });
 
   it("starts the log from an attach snapshot's timing rows, calls and end", () => {

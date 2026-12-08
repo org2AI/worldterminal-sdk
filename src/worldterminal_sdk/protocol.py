@@ -133,6 +133,17 @@ def check_model_call(payload):
     return payload
 
 
+def check_end_record(payload):
+    """How an episode ended: the exit word ``end`` and, when the service sends one, the integer ``code`` that goes with it
+    (WT_flash ``Receipt.code``). Old rows have no ``code``; a client shows the word alone and never derives a code."""
+    if not isinstance(payload, Mapping) or not isinstance(payload.get("end"), str) or not payload["end"]:
+        raise ValueError("end: expected the exit word")
+    code = payload.get("code")
+    if code is not None and (isinstance(code, bool) or not isinstance(code, int) or code < 0):
+        raise ValueError("end.code: expected an integer of at least 0")
+    return payload
+
+
 TIMING_EVENTS = ("step_timing", "episode_timing")
 #: the phase seconds a timing row may carry (WT_flash ``timing.FIELDS`` plus the totals)
 TIMING_SECONDS = (

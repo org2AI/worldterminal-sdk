@@ -18,7 +18,7 @@ export function episodeLines(evaluationId: string, episode: number, scale = 1): 
     call(2, 1500, 100, 0.003),
     step(3, "check red_block on tray", 1.5, 0.4, 0, 0.5, 0),
     { ...base, event: "episode_timing", boot_s: 4, total_s: 14 * scale + 4, calls: { model: 2 } },
-    { ...base, event: "driver_end", end: "finished", steps_used: 95, model_calls: 2 },
+    { ...base, event: "driver_end", end: "finished", code: 0, steps_used: 95, model_calls: 2 },
     { ...base, event: "verdict", result: { success: true } },
   ];
   return rows.map((row) => JSON.stringify(row));
