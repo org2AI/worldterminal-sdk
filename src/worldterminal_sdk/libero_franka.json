@@ -1,0 +1,5 @@
+{
+  "id": "libero_franka/joint-v1",
+  "arms": {"right": 7},
+  "cameras": ["head", "wrist"]
+}

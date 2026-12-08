@@ -7,6 +7,8 @@ from importlib.resources import files
 #: profile id -> the packaged JSON file that defines it
 PROFILE_FILES = {
     "arx_x5/joint-v1": "arx_x5.json",
+    "aloha_agilex/joint-v1": "aloha_agilex.json",
+    "libero_franka/joint-v1": "libero_franka.json",
 }
 
 

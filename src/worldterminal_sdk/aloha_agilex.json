@@ -1,0 +1,5 @@
+{
+  "id": "aloha_agilex/joint-v1",
+  "arms": {"left": 6, "right": 6},
+  "cameras": ["head", "left_wrist", "right_wrist"]
+}
