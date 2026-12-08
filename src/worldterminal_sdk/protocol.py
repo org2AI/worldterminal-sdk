@@ -17,8 +17,10 @@ Operator channel (the first frame of a connection is ``operator_hello``; the sam
   (``evaluation_id`` of the run to watch; the ack carries the history so far), ``stop``, ``submit``
   (``{"kind": "statement" | "task", "text": ...}``), ``answer`` (``{"ask_id", "text"}``) and ``frames``
   (``{"cameras": [names]}``; answered by one ``frame`` per camera that has a picture).
+  ``sessions`` lists the evaluation ids; the ``attach`` ack carries the history so far (``steps``, ``calls``,
+  ``says``, ``asks``, ``end``, ``stopped``) and the model ``chain`` (member names and the one that answered last).
 - service to operator, unprompted: ``step`` (one step record, sent when a statement starts and again when its
-  receipt is in), ``say``, ``ask`` and ``chain``.
+  receipt is in), ``model`` (one model call), ``end`` (how the episode ended), ``say`` and ``ask``.
 
 A step record has the shape of one RUABoard agent step (one record per step, ``time_model`` and ``time_exec`` in
 seconds, ``model_response`` and ``execution`` beside them) and adds what a WorldTerminal statement has.
@@ -42,9 +44,17 @@ FRAME = "frame"
 STEP = "step"
 SAY = "say"
 ASK = "ask"
-CHAIN = "chain"
-OPERATOR_REQUESTS = (OPERATOR_HELLO, ATTACH, STOP, SUBMIT, ANSWER, FRAMES)
-OPERATOR_PUSHES = (STEP, SAY, ASK, CHAIN, FRAME)
+MODEL = "model"
+END = "end"
+SESSIONS = "sessions"
+OPERATOR_REQUESTS = (OPERATOR_HELLO, SESSIONS, ATTACH, STOP, SUBMIT, ANSWER, FRAMES)
+OPERATOR_PUSHES = (STEP, MODEL, END, SAY, ASK, FRAME)
+
+#: the receipt's reason words (WT_flash ``contracts.REASON_WORDS``): the exit word of a statement
+REASON_WORDS = (
+    "held", "placed", "target_moved", "target_out_of_view", "wrong_object", "unreachable_this_arm",
+    "blocked_by_other_arm", "slipped", "dropped", "no_feasible_candidate", "budget_spent", "model_unavailable",
+)
 
 STEP_STATUSES = ("running", "done", "failed", "escalate", "stopped")
 SUBMIT_KINDS = ("statement", "task")
@@ -72,8 +82,9 @@ def check_step_record(record):
 
     ``step`` counts statements from 1. ``status`` is ``running`` while the statement runs and, once its receipt is in,
     the receipt's result (``done``, ``failed``, ``escalate``) or ``stopped``. ``reason`` is the receipt's reason word,
-    or a stop reason of ``STOP_REASONS``; it is absent for ``done`` and ``running``. ``time_perception`` is present only
-    when the block measured it.
+    or a stop reason of ``STOP_REASONS``; it is absent for ``done`` and ``running``. ``flags``, ``tried`` and
+    ``evidence`` are what the block reported with its receipt (text); ``time_perception`` is present only when the
+    block measured it.
     """
     if not isinstance(record, Mapping):
         raise ValueError("step record: expected a mapping")
@@ -99,6 +110,22 @@ def check_step_record(record):
     if not isinstance(execution, Mapping) or not isinstance(execution.get("ok"), (bool, type(None))):
         raise ValueError("execution: expected a mapping whose ok is true, false or null while running")
     return record
+
+
+def check_model_call(payload):
+    """One model call: the raw ``output``, the parsed ``statements``, the answering chain ``model`` (``None`` when none
+    answered, with an ``error``), ``seconds`` and ``usage`` (input, cache creation, cache read and output tokens)."""
+    if not isinstance(payload, Mapping):
+        raise ValueError("model call: expected a mapping")
+    _seconds(payload.get("seconds"), "model.seconds")
+    if not isinstance(payload.get("statements"), list) or not all(isinstance(s, str) for s in payload["statements"]):
+        raise ValueError("model.statements: expected a list of statements")
+    usage = payload.get("usage")
+    if not isinstance(usage, Mapping) or not all(isinstance(v, int) and v >= 0 for v in usage.values()):
+        raise ValueError("model.usage: expected token counts")
+    if payload.get("model") is None and not payload.get("error"):
+        raise ValueError("model.model: a call no chain member answered names its error")
+    return payload
 
 
 def check_submit(payload):

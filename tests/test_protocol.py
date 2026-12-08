@@ -11,6 +11,8 @@ from worldterminal_sdk.protocol import (
     check_answer,
     check_ask,
     check_frame,
+    check_model_call,
+    REASON_WORDS,
     check_step_record,
     check_submit,
 )
@@ -117,3 +119,18 @@ def test_the_operator_payloads_are_checked():
         with pytest.raises(ValueError):
             check(bad)
     assert ack("attach") == "attach_ack"
+
+
+def test_a_model_call_record_is_checked():
+    call = {"seconds": 2.5, "statements": ["pick a"], "model": "sonnet", "output": "raw",
+            "usage": {"input_tokens": 1, "cache_creation_input_tokens": 2, "cache_read_input_tokens": 3, "output_tokens": 4}}
+    assert check_model_call(call)["model"] == "sonnet"
+    assert check_model_call({**call, "model": None, "error": "budget_spent"})["error"] == "budget_spent"
+    for bad in ({**call, "model": None}, {**call, "statements": "pick a"}, {**call, "usage": {"input_tokens": -1}},
+                {**call, "seconds": "2"}):
+        with pytest.raises(ValueError):
+            check_model_call(bad)
+
+
+def test_there_are_twelve_reason_words():
+    assert len(REASON_WORDS) == 12 and len(set(REASON_WORDS)) == 12
