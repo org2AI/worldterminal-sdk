@@ -30,7 +30,9 @@ export function Details({ step }: { step: StepRecord }) {
 export function PlanLog({ steps, planned }: { steps: StepRecord[]; planned: string[] }) {
   const current = useRef<HTMLTableRowElement | null>(null);
   const running = [...steps].reverse().find((s) => s.status === "running")?.step;
-  useEffect(() => current.current?.scrollIntoView?.({ block: "nearest" }), [running, steps.length]);
+  useEffect(() => {
+    current.current?.scrollIntoView?.({ block: "nearest" });
+  }, [running, steps.length]);
   return (
     <section className="panel" aria-label="Plan">
       <h2>Plan</h2>
