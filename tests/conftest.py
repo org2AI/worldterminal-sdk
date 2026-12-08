@@ -51,6 +51,8 @@ def serve_endpoint(results, *, profile_id="arx_x5/joint-v1", features=("pictures
             kind, payload = frame["message_type"], frame["payload"]
             if kind == "close":
                 return
+            if kind == "heartbeat":
+                continue  # one-way: no reply
             if drop and kind == "call":
                 ws.close()
                 return

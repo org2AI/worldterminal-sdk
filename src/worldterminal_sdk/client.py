@@ -9,6 +9,7 @@ from websockets.exceptions import ConnectionClosed
 from websockets.sync.client import connect
 
 from ._codec import pack, unpack
+from .protocol import FEATURES, HEARTBEAT
 from .profiles import profile as load_profile
 from .schema import camera_specs, validate
 from .types import ActionBatch, requested_pictures
@@ -43,6 +44,11 @@ class Client:
     cameras the next observation needs, and only those pictures are sent: usually none after an
     action, every camera when the policy looks. A server that does not offer it gets every picture.
     Such a server may also answer with no actions and ``observe`` set: send the next observation.
+
+    The client also asks for ``heartbeat`` and ``stop`` (see :mod:`worldterminal_sdk.protocol`). When the server
+    offers the heartbeat, a thread sends one beat every ``heartbeat_s`` seconds (the interval the hello names) until
+    the client is closed; a server that stops hearing them stops sending motion. When it offers ``stop``, a run
+    stopped by the operator or by missed beats ends with an :class:`ActionBatch` whose ``stopped`` names the reason.
     """
 
     def __init__(self, profile_id, url=None, *, api_key=None, timeout=120.0, connect_timeout=30.0,
@@ -76,12 +82,18 @@ class Client:
         )
         self._socket = self._connection.__enter__()
         try:
-            asked = [PICTURES_ON_REQUEST] if pictures_on_request else []
+            asked = sorted(FEATURES - ({PICTURES_ON_REQUEST} if not pictures_on_request else set()))
             self.server_info = self._request("hello", {"features": asked} if asked else {}, "hello_ack")
             offered = self.server_info.get("features")
             self.features = frozenset(asked) & frozenset(offered if isinstance(offered, list) else ())
             if self.server_info.get("worldterminal_protocol") != 1:
                 raise APIError("This SDK requires WorldTerminal protocol 1 on the server")
+            self.heartbeat_s = None
+            if HEARTBEAT in self.features:
+                beat = self.server_info.get("heartbeat_s")
+                if isinstance(beat, bool) or not isinstance(beat, (int, float)) or beat <= 0:
+                    raise APIError("Server hello: heartbeat_s must be a positive number of seconds")
+                self.heartbeat_s = float(beat)
             if self.profile.id not in self.server_info.get("embodiments", []):
                 raise APIError(f"Server does not advertise {self.profile.id}")
             try:
@@ -94,6 +106,17 @@ class Client:
                 self._socket.close()
             self._socket = None
             raise
+        self._closing = threading.Event()
+        if self.heartbeat_s is not None:
+            threading.Thread(target=self._beat, name="worldterminal-heartbeat", daemon=True).start()
+
+    def _beat(self):
+        """One-way beats on their own schedule: a long wait for an action must not hold them back."""
+        while not self._closing.wait(self.heartbeat_s):
+            try:
+                self._socket.send(pack(self._frame(HEARTBEAT, {})))
+            except (ConnectionClosed, AttributeError):
+                return  # the connection is gone; the next request reports it
 
     def _frame(self, kind, payload):
         return {
@@ -191,6 +214,7 @@ class Client:
 
     def close(self):
         """Release the hosted session and local connection."""
+        self._closing.set()
         with self._lock:
             if self._socket is not None:
                 try:

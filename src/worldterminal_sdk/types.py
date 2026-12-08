@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 
+from .protocol import STOP_REASONS
 from .schema import parse_rows
 
 
@@ -15,10 +16,11 @@ class ActionBatch:
     actions: tuple
     waiting: bool = False
     observe: bool = False  # no actions: the policy wants the next observation now
+    stopped: str | None = None  # the reason word when the operator or the missed beats stopped the run
 
     @property
     def done(self):
-        """The policy stopped; not a claim that the physical task succeeded."""
+        """The policy stopped; not a claim that the physical task succeeded. A stopped run is done too."""
         return not self.waiting and not self.observe and not self.actions
 
     @classmethod
@@ -27,7 +29,7 @@ class ActionBatch:
         if not isinstance(value, dict):
             raise ValueError("action result must contain status and actions")
         status, rows = value.get("status"), value.get("actions")
-        if status not in ("ready", "waiting", "done", "observe"):
+        if status not in ("ready", "waiting", "done", "observe", "stopped"):
             raise ValueError(f"unknown action status: {status!r}")
         if not isinstance(rows, list):
             raise ValueError("actions must be a list of action rows")
@@ -37,7 +39,17 @@ class ActionBatch:
             if status not in ("ready", "observe"):
                 raise ValueError(f"status {status!r} cannot ask for pictures")
             check_picture_request(value["observe"])
-        return cls(parse_rows(rows, profile), waiting=status == "waiting", observe=status == "observe")
+        reason = value.get("reason")
+        if status == "stopped" and reason not in STOP_REASONS:
+            raise ValueError(f"a stopped result names its reason, one of {', '.join(STOP_REASONS)}")
+        if status != "stopped" and reason is not None:
+            raise ValueError(f"status {status!r} has no reason")
+        return cls(
+            parse_rows(rows, profile),
+            waiting=status == "waiting",
+            observe=status == "observe",
+            stopped=reason if status == "stopped" else None,
+        )
 
 
 def check_picture_request(request):

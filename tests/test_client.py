@@ -131,7 +131,7 @@ def test_pictures_go_only_as_the_last_result_asked():
         {"status": "done", "actions": []},
     ]
     with serve_endpoint(results) as (url, seen), Client("arx_x5/joint-v1", url) as client:
-        assert seen[0]["payload"] == {"features": ["pictures_on_request"]}
+        assert seen[0]["payload"] == {"features": ["heartbeat", "pictures_on_request", "stop"]}
         assert client.features == {"pictures_on_request"}
         client.reset()
         assert len(client.step(observation(depth=True)).actions) == 1  # the first observation: everything
@@ -159,10 +159,10 @@ def test_a_server_without_the_feature_gets_every_picture():
     assert _sent_cameras(seen) == [["head", "left_wrist", "right_wrist"]] * 2
 
 
-def test_opting_out_sends_no_features_and_every_picture():
+def test_opting_out_of_pictures_on_request_sends_every_picture():
     results = [{"status": "ready", "actions": [row()], "observe": {"cameras": []}}, {"status": "done", "actions": []}]
     with serve_endpoint(results) as (url, seen), Client("arx_x5/joint-v1", url, pictures_on_request=False) as client:
-        assert seen[0]["payload"] == {} and client.features == frozenset()
+        assert seen[0]["payload"] == {"features": ["heartbeat", "stop"]} and client.features == frozenset()
         client.reset()
         client.step(observation())
         client.step(observation())
