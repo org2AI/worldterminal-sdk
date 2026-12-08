@@ -63,3 +63,6 @@ nav.tabs button[aria-pressed="true"] { background: #3a5a99; border-color: #5b8de
 .legend { display: flex; gap: 12px; font-size: 11px; color: #9aa6b8; margin: 4px 0; }
 .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
 .hover { min-height: 1.4em; margin: 2px 0 0; }
+.stack { grid-template-columns: minmax(0, 1fr); }
+.pair { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+.layout[hidden] { display: none; }

@@ -1,9 +1,8 @@
-import { REASON_WORDS } from "../protocol";
-
 type Kind = "good" | "retry" | "hard" | "budget" | "none";
 
 const KIND: Record<string, Kind> = {
   held: "good",
+  finished: "good",
   placed: "good",
   target_moved: "retry",
   target_out_of_view: "retry",
@@ -18,7 +17,7 @@ const KIND: Record<string, Kind> = {
 };
 
 export function kindOf(word: string | undefined | null): Kind {
-  return word && (REASON_WORDS as readonly string[]).includes(word) ? KIND[word] : "none";
+  return word && word in KIND ? KIND[word] : "none";
 }
 
 /** A receipt's exit word as a coloured chip; a word outside the list (a stop reason, a run's end) is grey. */
