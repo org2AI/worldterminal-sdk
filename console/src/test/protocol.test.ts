@@ -1,6 +1,6 @@
 import { encode } from "@msgpack/msgpack";
 import { describe, expect, it } from "vitest";
-import { makeFrame, pack, unpack, withToken } from "../protocol";
+import { PUSHES, makeFrame, pack, unpack, withToken } from "../protocol";
 
 describe("protocol", () => {
   it("round-trips a frame with the control loop's envelope", () => {
@@ -24,5 +24,10 @@ describe("protocol", () => {
     expect(() => withToken("http://host", "t")).toThrow("ws://");
     expect(() => withToken("ws://u:p@host", "t")).toThrow("credentials");
     expect(() => withToken("ws://host/?token=x", "t")).toThrow("credentials");
+  });
+
+  it("names the timing push beside the other pushes", () => {
+    expect(PUSHES).toContain("timing");
+    expect(new Set(PUSHES).size).toBe(PUSHES.length);
   });
 });

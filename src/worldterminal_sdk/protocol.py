@@ -20,7 +20,8 @@ Operator channel (the first frame of a connection is ``operator_hello``; the sam
   ``sessions`` lists the evaluation ids; the ``attach`` ack carries the history so far (``steps``, ``calls``,
   ``says``, ``asks``, ``end``, ``stopped``) and the model ``chain`` (member names and the one that answered last).
 - service to operator, unprompted: ``step`` (one step record, sent when a statement starts and again when its
-  receipt is in), ``model`` (one model call), ``end`` (how the episode ended), ``say`` and ``ask``.
+  receipt is in), ``model`` (one model call), ``end`` (how the episode ended), ``timing`` (one ``step_timing`` or
+  ``episode_timing`` row of the episode log), ``say`` and ``ask``.
 
 A step record has the shape of one RUABoard agent step (one record per step, ``time_model`` and ``time_exec`` in
 seconds, ``model_response`` and ``execution`` beside them) and adds what a WorldTerminal statement has.
@@ -46,9 +47,10 @@ SAY = "say"
 ASK = "ask"
 MODEL = "model"
 END = "end"
+TIMING = "timing"
 SESSIONS = "sessions"
 OPERATOR_REQUESTS = (OPERATOR_HELLO, SESSIONS, ATTACH, STOP, SUBMIT, ANSWER, FRAMES)
-OPERATOR_PUSHES = (STEP, MODEL, END, SAY, ASK, FRAME)
+OPERATOR_PUSHES = (STEP, MODEL, END, TIMING, SAY, ASK, FRAME)
 
 #: the receipt's reason words (WT_flash ``contracts.REASON_WORDS``): the exit word of a statement
 REASON_WORDS = (
@@ -125,6 +127,36 @@ def check_model_call(payload):
         raise ValueError("model.usage: expected token counts")
     if payload.get("model") is None and not payload.get("error"):
         raise ValueError("model.model: a call no chain member answered names its error")
+    cost = payload.get("cost_usd")
+    if cost is not None and (isinstance(cost, bool) or not isinstance(cost, (int, float)) or cost < 0):
+        raise ValueError("model.cost_usd: expected US dollars, a number of at least 0, or none when unpriced")
+    return payload
+
+
+TIMING_EVENTS = ("step_timing", "episode_timing")
+#: the phase seconds a timing row may carry (WT_flash ``timing.FIELDS`` plus the totals)
+TIMING_SECONDS = (
+    "step_latency_s", "model_latency_s", "exec_latency_s", "perception_latency_s", "moge_latency_s", "plan_latency_s",
+    "other_s", "total_s", "boot_s", "planner_build_s",
+)
+
+
+def check_timing_record(payload):
+    """One ``step_timing`` row (``step`` from 1, its ``statement``, ``step_latency_s`` and the phase seconds) or one
+    ``episode_timing`` row (``total_s`` and the phase seconds); ``event`` names which. Every ``*_s`` field is seconds."""
+    if not isinstance(payload, Mapping) or payload.get("event") not in TIMING_EVENTS:
+        raise ValueError(f"timing: event must be one of {TIMING_EVENTS}")
+    for name in TIMING_SECONDS:
+        if name in payload:
+            _seconds(payload[name], f"timing.{name}")
+    if payload["event"] == "step_timing":
+        if isinstance(payload.get("step"), bool) or not isinstance(payload.get("step"), int) or payload["step"] < 1:
+            raise ValueError("timing.step: expected a statement number from 1")
+        if not isinstance(payload.get("statement"), str):
+            raise ValueError("timing.statement: expected the statement text")
+        _seconds(payload.get("step_latency_s"), "timing.step_latency_s")
+    else:
+        _seconds(payload.get("total_s"), "timing.total_s")
     return payload
 
 

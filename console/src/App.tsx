@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import { CameraPanel } from "./components/CameraPanel";
 import { ConnectionPanel } from "./components/ConnectionPanel";
 import { Controls } from "./components/Controls";
@@ -7,6 +7,8 @@ import { ModelPanel } from "./components/ModelPanel";
 import { PlanLog } from "./components/PlanLog";
 import { OperatorConnection } from "./connection";
 import { Attached, EndRecord, Frame, ModelCall, SessionInfo, StepRecord, Ask, Say } from "./protocol";
+import { buildEpisodes } from "./episodes";
+import { TimingView } from "./components/TimingView";
 import { initial, pictureUrl, reduce } from "./state";
 
 /** How often the console asks the server for fresh camera pictures: the operator's own choice, in milliseconds. */
@@ -17,6 +19,8 @@ export default function App() {
   const connection = useRef<OperatorConnection | null>(null);
   const urls = useRef<Record<string, string>>({});
   const [previewMs, setPreviewMs] = useState(PREVIEW_CHOICES[1]);
+  const [view, setView] = useState<"operate" | "timing">("operate");
+  const liveEpisodes = useMemo(() => buildEpisodes(state.log), [state.log]);
 
   const fail = useCallback((error: unknown) => dispatch({ type: "closed", error: (error as Error).message }), []);
 
@@ -29,6 +33,7 @@ export default function App() {
         (kind, payload) => {
           if (kind === "step") dispatch({ type: "step", record: payload as unknown as StepRecord });
           else if (kind === "model") dispatch({ type: "model", call: payload as unknown as ModelCall });
+          else if (kind === "timing") dispatch({ type: "timing", row: payload });
           else if (kind === "end") dispatch({ type: "end", end: payload as unknown as EndRecord });
           else if (kind === "say") dispatch({ type: "say", say: payload as unknown as Say });
           else if (kind === "ask") dispatch({ type: "ask", ask: payload as unknown as Ask });
@@ -113,7 +118,15 @@ export default function App() {
           </select>
         </label>
       </header>
-      <div className="layout">
+      <nav className="tabs" aria-label="View">
+        {(["operate", "timing"] as const).map((name) => (
+          <button key={name} aria-pressed={view === name} onClick={() => setView(name)}>
+            {name === "operate" ? "Operate" : "Timing"}
+          </button>
+        ))}
+      </nav>
+      {view === "timing" && <TimingView live={liveEpisodes} />}
+      <div className="layout" hidden={view !== "operate"}>
         <ConnectionPanel
           link={state.link}
           error={state.error}

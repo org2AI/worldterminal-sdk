@@ -8,6 +8,7 @@ Operator messages and a console. Protocol 1 is unchanged: every addition is a fe
 
 - `heartbeat` and `stop` features. A client that asks for the heartbeat sends one one-way beat every `heartbeat_s` seconds (the hello names the interval); a service that stops hearing them stops sending motion. A run stopped by the operator or by missed beats answers `get_action` with status `stopped` and a reason (`ActionBatch.stopped`); `ActionBatch.done` is true for it.
 - `worldterminal_sdk.protocol`: the operator channel's message names (`operator_hello`, `sessions`, `attach`, `stop`, `submit`, `answer`, `frames`; pushes `step`, `model`, `end`, `say`, `ask`, `frame`), the receipt reason words, and checks for a step record (shaped like a RUABoard agent step), a model call, and the submit, answer, ask and frame payloads.
+- `timing` push (one `step_timing` or `episode_timing` row of the episode log), `check_timing_record`, and an optional `cost_usd` on a model call; the console's Timing tab reads them live or from an `episodes.jsonl`.
 - `console/`: a React operator console (cameras with the running statement and its receipt, plan and model-call log, STOP, typed statement or task, answers to the model's questions). See `console/README.md`.
 
 ## 0.2.0

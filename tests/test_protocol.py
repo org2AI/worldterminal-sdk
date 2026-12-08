@@ -12,6 +12,7 @@ from worldterminal_sdk.protocol import (
     check_ask,
     check_frame,
     check_model_call,
+    check_timing_record,
     REASON_WORDS,
     check_step_record,
     check_submit,
@@ -134,3 +135,23 @@ def test_a_model_call_record_is_checked():
 
 def test_there_are_twelve_reason_words():
     assert len(REASON_WORDS) == 12 and len(set(REASON_WORDS)) == 12
+
+
+def test_a_model_call_may_carry_its_cost():
+    call = {"seconds": 1.0, "statements": [], "model": "sonnet", "usage": {"input_tokens": 1}}
+    assert check_model_call({**call, "cost_usd": 0.0004})["cost_usd"] == 0.0004
+    assert check_model_call({**call, "cost_usd": None})["cost_usd"] is None
+    for bad in (-1, "0.1", True):
+        with pytest.raises(ValueError):
+            check_model_call({**call, "cost_usd": bad})
+
+
+def test_a_timing_row_is_checked():
+    step = {"event": "step_timing", "step": 1, "statement": "pick A", "step_latency_s": 3.0, "model_latency_s": 1.0,
+            "exec_latency_s": 2.0, "env_steps": 40}
+    assert check_timing_record(step)["step"] == 1
+    assert check_timing_record({"event": "episode_timing", "total_s": 9.5, "boot_s": 1.0})["total_s"] == 9.5
+    for bad in ({**step, "event": "other"}, {**step, "step": 0}, {**step, "statement": 3}, {**step, "plan_latency_s": -1},
+                {k: v for k, v in step.items() if k != "step_latency_s"}, {"event": "episode_timing"}, [1]):
+        with pytest.raises(ValueError):
+            check_timing_record(bad)

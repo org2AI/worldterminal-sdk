@@ -54,3 +54,12 @@ tr.status-planned td { color: #7e8a9c; font-style: italic; }
 .call header { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .parsed { margin: 6px 0; padding-left: 22px; font-size: 12px; }
 pre { background: #12151a; padding: 8px; border-radius: 4px; overflow: auto; max-height: 240px; white-space: pre-wrap; font-size: 12px; }
+nav.tabs { display: flex; gap: 4px; margin: 4px 0 10px; }
+nav.tabs button[aria-pressed="true"] { background: #3a5a99; border-color: #5b8def; }
+.chart { width: 100%; height: auto; background: #12151a; border-radius: 4px; }
+.charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.pair .charts { grid-template-columns: 1fr; }
+.legend { display: flex; gap: 12px; font-size: 11px; color: #9aa6b8; margin: 4px 0; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }
+.hover { min-height: 1.4em; margin: 2px 0 0; }

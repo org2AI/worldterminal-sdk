@@ -63,4 +63,27 @@ describe("state", () => {
     expect(remaining([call], [step(1, "done", { statement: "a1" }), step(2, "running", { statement: "b2" })])).toEqual(["c3"]);
     expect(remaining([], [])).toEqual([]);
   });
+
+  it("keeps the live episode as log rows: timing, model calls and the end", () => {
+    let state = reduce(initial, { type: "timing", row: { event: "step_timing", step: 1, statement: "pick 1", step_latency_s: 2 } });
+    state = reduce(state, { type: "timing", row: { event: "something_else" } });
+    state = reduce(state, {
+      type: "model",
+      call: { call: 1, purpose: null, model: "m", seconds: 1, cost_usd: 0.2, usage: { input_tokens: 5 }, output: null, statements: [], rejected: [], finished: false, error: null },
+    });
+    state = reduce(state, { type: "end", end: { end: "finished" } });
+    expect(state.log.map((row) => row.event)).toEqual(["step_timing", "model_call", "driver_end"]);
+  });
+
+  it("starts the log from an attach snapshot's timing rows, calls and end", () => {
+    const state = reduce(initial, {
+      type: "attached",
+      id: "a",
+      snapshot: {
+        calls: [], end: { end: "finished" }, steps: [], says: [], asks: [], stopped: null, chain: { members: [], answered: null },
+        timing: [{ event: "episode_timing", total_s: 3 }],
+      },
+    });
+    expect(state.log.map((row) => row.event)).toEqual(["episode_timing", "driver_end"]);
+  });
 });

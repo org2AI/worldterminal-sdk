@@ -43,6 +43,8 @@ export interface ModelCall {
   purpose: string | null;
   model: string | null;
   seconds: number;
+  /** US dollars the call cost; null or absent when its model is unpriced. */
+  cost_usd?: number | null;
   usage: { input_tokens?: number; cache_creation_input_tokens?: number; cache_read_input_tokens?: number; output_tokens?: number };
   output: string | null;
   statements: string[];
@@ -64,6 +66,8 @@ export interface Attached {
   asks: Ask[];
   stopped: string | null;
   chain: Chain;
+  /** The episode log's `step_timing` and `episode_timing` rows so far (a service that does not send them leaves it out). */
+  timing?: Record<string, unknown>[];
 }
 export interface Frame {
   camera: string;
@@ -87,7 +91,7 @@ export const REASON_WORDS = [
   "blocked_by_other_arm", "slipped", "dropped", "no_feasible_candidate", "budget_spent", "model_unavailable",
 ] as const;
 
-export const PUSHES = ["step", "model", "end", "say", "ask", "frame"] as const;
+export const PUSHES = ["step", "model", "end", "timing", "say", "ask", "frame"] as const;
 export type PushKind = (typeof PUSHES)[number];
 
 export function newId(): string {

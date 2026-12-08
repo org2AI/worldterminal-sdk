@@ -1,3 +1,4 @@
+import { callRow, LogRow } from "./episodes";
 import { Ask, Attached, Chain, EndRecord, Frame, ModelCall, SessionInfo, Say, StepRecord } from "./protocol";
 
 export interface State {
@@ -16,6 +17,8 @@ export interface State {
   says: Say[];
   asks: Ask[];
   frames: Record<string, { url: string; step: number }>;
+  /** The live episode as episode-log rows (timing, model calls, end): what the Timing view reads. */
+  log: LogRow[];
 }
 
 export const initial: State = {
@@ -33,6 +36,7 @@ export const initial: State = {
   says: [],
   asks: [],
   frames: {},
+  log: [],
 };
 
 export type Action =
@@ -44,6 +48,7 @@ export type Action =
   | { type: "step"; record: StepRecord }
   | { type: "model"; call: ModelCall }
   | { type: "end"; end: EndRecord }
+  | { type: "timing"; row: Record<string, unknown> }
   | { type: "say"; say: Say }
   | { type: "ask"; ask: Ask }
   | { type: "answered"; askId: string }
@@ -71,6 +76,14 @@ export function remaining(calls: ModelCall[], steps: StepRecord[]): string[] {
   return last.statements.slice(Math.min(index, last.statements.length));
 }
 
+/** Rows for the log from an attach snapshot: its timing rows, each model call, the end. */
+export function snapshotLog(snapshot: Attached): LogRow[] {
+  const rows: LogRow[] = (snapshot.timing ?? []).filter((row): row is LogRow => typeof row.event === "string");
+  rows.push(...snapshot.calls.map((call) => callRow(call)));
+  if (snapshot.end) rows.push({ event: "driver_end", ...snapshot.end });
+  return rows;
+}
+
 export function reduce(state: State, action: Action): State {
   switch (action.type) {
     case "connecting":
@@ -94,6 +107,7 @@ export function reduce(state: State, action: Action): State {
         says: action.snapshot.says,
         asks: action.snapshot.asks,
         frames: {},
+        log: snapshotLog(action.snapshot),
       };
     case "step": {
       const answered = action.record.model_response.model;
@@ -110,10 +124,16 @@ export function reduce(state: State, action: Action): State {
       return {
         ...state,
         calls: [...state.calls, action.call],
+        log: [...state.log, callRow(action.call)],
         planned: action.call.statements.length > 0 || action.call.finished ? action.call.statements : state.planned,
       };
     case "end":
-      return { ...state, end: action.end, planned: [] };
+      return { ...state, end: action.end, planned: [], log: [...state.log, { event: "driver_end", ...action.end }] };
+    case "timing": {
+      const event = action.row.event;
+      if (event !== "step_timing" && event !== "episode_timing") return state;
+      return { ...state, log: [...state.log, action.row as LogRow] };
+    }
     case "say":
       return { ...state, says: [...state.says, action.say] };
     case "ask":
