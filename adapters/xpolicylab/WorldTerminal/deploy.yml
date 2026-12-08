@@ -22,5 +22,6 @@ api_request_timeout_s: 120.0
 # Connection/handshake timeout. Failed action requests are not automatically replayed.
 api_connect_seconds: 120.0
 
-# Optional SDK validation profile, e.g. arx_x5/joint-v1.
-embodiment: null
+# The robot profile every observation and action row is checked against: arx_x5/joint-v1, or
+# aloha_agilex/joint-v1 for RoboTwin's aloha-agilex.
+embodiment: arx_x5/joint-v1

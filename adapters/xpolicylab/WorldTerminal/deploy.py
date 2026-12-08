@@ -1,72 +1,88 @@
-"""RoboDojo evaluation loop for WorldTerminal API v1."""
+"""RoboDojo evaluation loop for WorldTerminal API v1: RoboDojo's environment as the SDK observation.
+
+Runs in RoboDojo's evaluation client. Each step it translates the environment into the SDK
+observation, sends its wire form to this policy (model.py), and applies the joint actions it gets back.
+RoboDojo's configuration must emit each camera's ``intrinsic_matrix`` and ``extrinsic_matrix``
+(camera-to-world; Isaac cameras look down -z, OpenGL axes), and ``depth`` in metres where the
+service takes depth.
+"""
 
 from __future__ import annotations
 
 from typing import Any
 
+import numpy as np
+from worldterminal_sdk import Arm, Camera, Episode, Identity, Observation, Robot, pose_matrix
 
-def _pictures_behind() -> int:
-    """How many observations the client's pictures run behind its state.
+#: profile camera -> RoboDojo camera
+CAMERAS = {"head": "cam_head", "left_wrist": "cam_left_wrist", "right_wrist": "cam_right_wrist"}
+ARMS = ("left", "right")
 
-    RoboDojo's client used to hand out the frame rendered before the current physics state:
-    an observation's pictures showed the robot one observation earlier than its state did
-    (RoboDojo issue 38).  Since ``env/camera_manager/capture/render_sync.py`` (commit 6e3190f)
-    it renders the current state before it captures.  The policy pairs a picture with the
-    state it shows, so it has to know which client this is.
+
+def require_current_pictures() -> None:
+    """The pictures must show the state they come with.
+
+    RoboDojo renders the current physics state before it captures since
+    ``env/camera_manager/capture/render_sync.py`` (commit 6e3190f); an older client hands out the frame
+    rendered one observation earlier (RoboDojo issue 38).
     """
-
     try:
         from env.camera_manager.capture import render_sync  # noqa: F401 - RoboDojo's own
-    except Exception:  # noqa: BLE001 - an older client, or not a RoboDojo client at all
-        return 1
-    return 0
+    except ImportError:
+        raise RuntimeError(
+            "WorldTerminal needs a RoboDojo client that renders the current state before it captures "
+            "(env/camera_manager/capture/render_sync.py)"
+        ) from None
 
 
-def _status(task_env: Any, env_idx: int = 0) -> dict[str, Any]:
-    info: dict[str, Any] = {"pictures_behind": _pictures_behind()}
-    # RoboDojo's environment counts per environment; XPolicyLab's debug environment has one
-    # counter and its own names
-    taken = getattr(task_env, "take_action_cnt", None)
-    try:
-        info["step"] = int(taken[env_idx])
-    except (TypeError, IndexError, ValueError):
-        if isinstance(getattr(task_env, "episode_step", None), int):
-            info["step"] = task_env.episode_step
-    for name in ("step_lim", "episode_step_limit"):
-        try:
-            info["step_limit"] = int(getattr(task_env, name))
-            break
-        except (TypeError, ValueError, AttributeError):
-            continue
-    # Lifecycle counters only: the policy is told nothing about which task, seed or layout
-    # the evaluator is running.
-    return info
+def _camera(vision: dict[str, Any], name: str) -> Camera:
+    view = vision[name]
+    for key in ("color", "intrinsic_matrix", "extrinsic_matrix"):
+        if view.get(key) is None:
+            raise ValueError(f"RoboDojo sends no {key} for {name}: switch it on in the client's env_cfg")
+    depth = view.get("depth")
+    return Camera(np.asarray(view["color"]), view["intrinsic_matrix"], view["extrinsic_matrix"],
+                  None if depth is None else np.asarray(depth, dtype=np.float32))
+
+
+def _identity(task_env: Any) -> Identity:
+    """The target robots' name and each arm's mount (``entity_origin_pose``: xyz, quaternion wxyz)."""
+    robots = {str(robot.arm_name).removesuffix("_arm"): robot
+              for robot in task_env.robot_manager.robot_list if robot.type == "target"}
+    mounts = {}
+    for arm in ARMS:
+        pose = np.asarray(robots[arm].entity_origin_pose, dtype=np.float64).reshape(-1)
+        mounts[arm] = pose_matrix(pose[:3], pose[3:])
+    return Identity(str(robots[ARMS[0]].robot_name), mounts)
+
+
+def observation(task_env: Any, env_idx: int = 0) -> Observation:
+    """RoboDojo's environment now as the SDK observation; the policy is told no task, seed or layout."""
+    raw = task_env.get_obs()
+    state = raw["state"]
+    arms = {arm: Arm(np.asarray(state[f"{arm}_arm_joint_state"], dtype=np.float64),
+                     float(np.asarray(state[f"{arm}_ee_joint_state"]).reshape(-1)[0])) for arm in ARMS}
+    cameras = {role: _camera(raw["vision"], name) for role, name in CAMERAS.items()}
+    episode = Episode(int(task_env.take_action_cnt[env_idx]), int(task_env.step_lim))
+    return Observation(str(raw["instruction"]), cameras, Robot(arms, _identity(task_env)), episode)
 
 
 def _judge_as_it_stands(task_env: Any) -> None:
     """End an episode the program has finished: RoboDojo runs its final checks now."""
 
-    if task_env.is_episode_end() or not hasattr(task_env, "success"):
-        return  # over already, or an environment with nothing to judge (the debug one)
-    running = (
-        task_env.get_running_env_idx_list()
-        if hasattr(task_env, "get_running_env_idx_list")
-        else [0]
-    )
-    for env_idx in running:
+    if task_env.is_episode_end():
+        return
+    for env_idx in task_env.get_running_env_idx_list():
         task_env.success[env_idx] = False
     task_env.is_episode_end()
 
 
 def eval_one_episode(TASK_ENV: Any, model_client: Any) -> None:
+    require_current_pictures()
     model_client.call(func_name="reset")
     try:
         while not TASK_ENV.is_episode_end():
-            obs = TASK_ENV.get_obs()
-            info = dict(obs.get("additional_info") or {})
-            info["worldterminal"] = _status(TASK_ENV)
-            obs["additional_info"] = info
-            model_client.call(func_name="update_obs", obs=obs)
+            model_client.call(func_name="update_obs", obs=observation(TASK_ENV).to_wire())
             reply = model_client.call(func_name="get_action")
             while reply["status"] == "waiting":
                 reply = model_client.call(func_name="get_action")
@@ -78,11 +94,7 @@ def eval_one_episode(TASK_ENV: Any, model_client: Any) -> None:
                     break
     finally:
         _judge_as_it_stands(TASK_ENV)
-        verdict = dict(_status(TASK_ENV))
-        try:
-            verdict["success"] = bool(TASK_ENV.success[0])
-        except (TypeError, IndexError, AttributeError):
-            verdict["success"] = False
+        verdict = {"success": bool(TASK_ENV.success[0]), "steps": int(TASK_ENV.take_action_cnt[0])}
         try:
             model_client.call(func_name="trial_end", obs=verdict)
         except Exception as exc:  # noqa: BLE001 - the trial stands whether or not it was heard
