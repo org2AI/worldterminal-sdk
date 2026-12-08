@@ -10,7 +10,10 @@ from websockets.sync.client import connect
 
 from ._codec import pack, unpack
 from .embodiment import JointProfile, check_vectors
-from .types import ActionBatch, Observation
+from .types import ActionBatch, Observation, requested_pictures
+
+#: the server asks, with each action result, for the pictures it needs in the next observation
+PICTURES_ON_REQUEST = "pictures_on_request"
 
 
 class APIError(RuntimeError):
@@ -29,9 +32,16 @@ class Client:
 
     Endpoint/auth default to WORLDTERMINAL_API_URL / WORLDTERMINAL_API_TOKEN.
     Connects on construction; close or use a context manager to release resources.
+
+    With ``pictures_on_request`` (the default) the server says, with each action result, which
+    camera pictures the next observation needs, and only those are sent: usually none after an
+    action, every camera when the policy looks. A server that does not offer it gets every
+    picture as before. Such a server may also answer with no actions and ``observe`` set: send
+    the next observation (the pictures it asked for come along).
     """
 
-    def __init__(self, url=None, *, api_key=None, embodiment=None, timeout=120.0, connect_timeout=30.0):
+    def __init__(self, url=None, *, api_key=None, embodiment=None, timeout=120.0, connect_timeout=30.0,
+                 pictures_on_request=True):
         url = url or os.environ.get("WORLDTERMINAL_API_URL", "")
         parsed = urlsplit(url)
         if parsed.scheme not in ("ws", "wss") or not parsed.hostname:
@@ -48,6 +58,7 @@ class Client:
         self.session_id = uuid.uuid4().hex
         self.trial_id = None
         self._step = 0
+        self._pictures = None  # the next observation's pictures, as the last result asked
         self._lock = threading.RLock()
         self._connection = connect(
             url,
@@ -60,7 +71,10 @@ class Client:
         )
         self._socket = self._connection.__enter__()
         try:
-            self.server_info = self._request("hello", {}, "hello_ack")
+            asked = [PICTURES_ON_REQUEST] if pictures_on_request else []
+            self.server_info = self._request("hello", {"features": asked} if asked else {}, "hello_ack")
+            offered = self.server_info.get("features")
+            self.features = frozenset(asked) & frozenset(offered if isinstance(offered, list) else ())
             if self.server_info.get("worldterminal_protocol") != 1:
                 raise APIError("This SDK requires WorldTerminal protocol 1 on the server")
             if self._embodiment and self._embodiment.id not in self.server_info.get("embodiments", []):
@@ -114,6 +128,7 @@ class Client:
         with self._lock:
             self.trial_id = uuid.uuid4().hex
             self._step = 0
+            self._pictures = None
             return self._request("reset", {"trial_id": self.trial_id}, "reset_result").get("result")
 
     def _call(self, method, observation=None):
@@ -129,7 +144,11 @@ class Client:
         data = observation.to_dict() if isinstance(observation, Observation) else dict(observation)
         if self._embodiment:
             data = self._embodiment.observation(data)
-        return self._call("update_obs", data)
+        with self._lock:
+            request, self._pictures = self._pictures, None
+            if request is not None and isinstance(data.get("vision"), dict):
+                data = {**data, "vision": requested_pictures(data["vision"], request)}
+            return self._call("update_obs", data)
 
     def get_action(self):
         """Return a validated {status, actions} result for an adapter control loop."""
@@ -137,15 +156,18 @@ class Client:
             result = self._call("get_action")
             self._step += 1
             batch = ActionBatch.from_wire(result)
+            if not batch.waiting:
+                self._pictures = result.get("observe") if PICTURES_ON_REQUEST in self.features else None
             if self._embodiment:
                 for index, row in enumerate(batch.actions):
                     check_vectors(row, self._embodiment.action, f"action[{index}]")
             return result
 
     def step(self, observation):
-        """Send one observation and return actions, waiting, or done.
+        """Send one observation and return actions, waiting, observe, or done.
 
-        If waiting, call poll() without resending the same observation.
+        If waiting, call poll() without resending the same observation; if observe, step() again
+        with a fresh observation.
         """
         with self._lock:
             self.update_observation(observation)

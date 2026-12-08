@@ -14,8 +14,10 @@ class Model(ModelTemplate):
             profile = arx_x5()
             if cfg["embodiment"] != profile["id"]:
                 raise ValueError(f"Unknown embodiment: {cfg['embodiment']}")
+        # RoboTwin's loop takes an empty action list as the end: it gets every picture, as before
         self.client = Client(cfg.get('api_url'), embodiment=profile, timeout=float(cfg.get('api_request_timeout_s') or 120),
-                             connect_timeout=float(cfg.get('api_connect_seconds') or 30))
+                             connect_timeout=float(cfg.get('api_connect_seconds') or 30),
+                             pictures_on_request=not self.robotwin)
 
     def reset(self):
         return self.client.reset()

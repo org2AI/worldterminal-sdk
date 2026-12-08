@@ -28,6 +28,8 @@ The service must support the chosen benchmark's cameras, state and action semant
 
 Use one client per environment. Start each episode with `client.reset()`. Send each fresh observation once with `client.step(observation)`. Poll on `waiting`, apply each row on `ready`, and stop on `done`. Report the outcome measured by the environment with `client.end(result)`. In API v1, the raw response is a mapping with `status` and `actions`. Only a ready response contains action rows.
 
+Always pass every camera in the observation; the client sends only the pictures the service asked for. With each response the service says which pictures the next observation needs: usually none after an action, all of them when the policy looks at the scene. A response with status `observe` carries no rows and asks for the next observation right away; the loop below handles it as it stands. Services that do not offer this get every picture, and `Client(pictures_on_request=False)` turns it off.
+
 ```python
 with Client() as client:
     client.reset()
