@@ -4,7 +4,7 @@ This XPolicyLab policy connects RoboDojo to a WorldTerminal endpoint. It drives 
 
 ## Install
 
-From the RoboDojo workspace containing this XPolicyLab policy, run the installer once in the policy environment and once in the simulator environment. It downloads the wheel from [WorldTerminal SDK v0.2.0](https://github.com/org2AI/worldterminal-sdk/releases/tag/v0.2.0) and verifies its pinned SHA-256.
+From the RoboDojo workspace containing this XPolicyLab policy, run the installer once in the policy environment and once in the simulator environment. It downloads the wheel from [WorldTerminal SDK v0.2.1](https://github.com/org2AI/worldterminal-sdk/releases/tag/v0.2.1) and verifies its pinned SHA-256.
 
 ```sh
 cd "$ROBODOJO_ROOT/XPolicyLab/policy/WorldTerminal"

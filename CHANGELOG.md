@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.1
+
+### Fixed
+
+- The RoboTwin adapter now reports the measured arm joints and gripper opening, not the drive targets.
+
 ## 0.2.0
 
 One observation schema for every adapter. This release breaks the 0.1.0 API and needs a service that speaks it.
